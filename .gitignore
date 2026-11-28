@@ -1,0 +1,17 @@
+# Terraform
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+# Plans can hold secret values
+*.tfplan
+
+# Config files hold the account and GitHub IDs. Only the examples are committed.
+config/*
+!config/example.env
+!config/example-github-account.txt
+
+# Editor backups
+*~
+
+# Old local files from the project repository, kept until the state is in S3
+backup/

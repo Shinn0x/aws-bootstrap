@@ -1,0 +1,83 @@
+# No defaults. bootstrap.sh sets every value from the config file or the command line.
+
+variable "aws_region" {
+  description = "AWS region for the provider"
+  type        = string
+}
+
+variable "aws_account_id" {
+  description = "AWS account this configuration may run against"
+  type        = string
+
+  validation {
+    condition     = can(regex("^[0-9]{12}$", var.aws_account_id))
+    error_message = "aws_account_id must be a 12-digit AWS account ID (aws sts get-caller-identity --query Account --output text)."
+  }
+}
+
+variable "environment" {
+  description = "Value for the Environment tag"
+  type        = string
+}
+
+# Parameter Store path with the GitHub account: <prefix>/username and <prefix>/account-id
+variable "github_parameter_prefix" {
+  description = "Parameter Store path for the GitHub account, e.g. /github"
+  type        = string
+
+  validation {
+    condition     = can(regex("^(/[A-Za-z0-9_.-]+)+$", var.github_parameter_prefix))
+    error_message = "github_parameter_prefix must start with / and not end with / (example: /github)."
+  }
+}
+
+# GitHub repository and branch allowed to assume the role
+
+variable "github_repo" {
+  description = "GitHub repository name"
+  type        = string
+}
+
+variable "github_repo_id" {
+  description = "Immutable GitHub repository ID"
+  type        = string
+
+  validation {
+    condition     = can(regex("^[0-9]+$", var.github_repo_id))
+    error_message = "github_repo_id must be the numeric GitHub repository ID (gh api repos/OWNER/REPO --jq .id)."
+  }
+}
+
+variable "github_branch" {
+  description = "Branch allowed to assume the AWS role"
+  type        = string
+}
+
+# State bucket the role may read and write
+variable "state_bucket_name" {
+  description = "S3 bucket that stores Terraform state"
+  type        = string
+}
+
+# Folder in the state bucket with the project's state. CI may read and write only here.
+variable "state_prefix" {
+  description = "Key prefix of the project's state files, e.g. environments"
+  type        = string
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$", var.state_prefix))
+    error_message = "state_prefix must not start or end with / (example: environments)."
+  }
+
+  # This role's own state is under bootstrap/
+  validation {
+    condition     = var.state_prefix != "bootstrap" && !startswith(var.state_prefix, "bootstrap/")
+    error_message = "state_prefix can't be bootstrap or under it. That is where this role's own state is kept."
+  }
+}
+
+# The policies stay in the project repository
+variable "policy_dir" {
+  description = "Folder with github-actions-policy.json and github-actions-ansible-policy.json"
+  type        = string
+}
