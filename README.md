@@ -32,7 +32,7 @@ cp config/example.env ~/path/to/my-repo/.env.aws-bootstrap   # fill in the value
 ./bootstrap.sh ~/path/to/my-repo
 ```
 
-The file holds the AWS account ID, so the project must git-ignore it. A `.env.*` rule in the project's `.gitignore` covers it. The script stops if git would commit it.
+The file holds the AWS account ID, so the project's `.gitignore` must ignore it. A `.env.*` rule covers it. The script stops if it doesn't. `.git/info/exclude` isn't enough, because it covers only your own clone.
 
 Any value can also come from the command line, and the command line wins over the file:
 
@@ -46,8 +46,8 @@ When it finishes, it prints the role ARN and the `gh secret set` commands for `A
 
 Before it changes anything, the script makes sure it has the right project:
 
-1. The project's `origin` remote must be `<GitHub account>/<GITHUB_REPO>`. The account comes from Parameter Store. A config file copied from another project stops here.
-2. It shows the project folder, repository, branch, AWS account and bucket, and you type the repository name to continue. Anything else stops it, and nothing is changed.
+1. The project's `origin` remote must end in `<GitHub account>/<GITHUB_REPO>`, over SSH or HTTPS, with any host alias. The account comes from Parameter Store. A config file copied from another project stops here.
+2. It shows the project folder, repository, branch, AWS account and bucket, and you type the repository name to continue. Anything else stops it, and nothing is changed. Values that came from your shell are listed, because they win over the file.
 
 ## Values
 
@@ -100,18 +100,22 @@ CI can't read or change `bootstrap/`. The state policy only covers `STATE_PREFIX
 **First run of step 1.** The bucket can't hold its own state before it exists, so step 1:
 
 1. Starts with local state, using a temporary `state-bucket/local_override.tf`.
-2. Imports the bucket if it already exists, for example one made by the old script. The plan then shows its five settings as new, because Terraform writes them again.
+2. Imports the bucket and its five settings if the bucket already exists, for example one made by the old script. The plan then shows what changes. A setting the bucket doesn't have yet shows as new.
 3. Shows the plan and applies.
-4. Copies the state to S3. It stops if another run saved the state there first.
+4. Copies the state to S3 with `terraform state push`. It stops if the key already has a state, for example from another run.
 5. Deletes the local files, once the state in S3 matches them.
 
-If the run stops part way, run it again. It continues from the local state.
+If the run stops part way, run it again. It continues from the local state. Once the bucket's state is in S3, a leftover `state-bucket/terraform.tfstate` stops the script, so an old copy can't replace the shared state.
 
-**Local state in step 2.** If `github-oidc/terraform.tfstate` exists, step 2 copies it to S3. Terraform asks before copying. The local files are deleted only when the state in S3 matches them, so answering no keeps them.
+**Local state in step 2.** If `github-oidc/terraform.tfstate` exists, step 2 copies it to S3 once, the same way. First it checks that the file is this project's: its account and repository must match the config. It also stops if the file is empty, or if S3 already has a state at the key. If an earlier Terraform run left the file empty, `terraform.tfstate.backup` may have the state.
+
+While the state is being copied, the local file is renamed to `terraform.tfstate.to-s3`, so Terraform can't ask about it or empty it. If the copy fails or you stop the script, the file is put back.
+
+**State from the first version.** The first version of this script kept step 2's state at `bootstrap/<GITHUB_REPO>/terraform.tfstate`. If only that key exists, step 2 checks that it's this project's state and moves it to the new key.
 
 Old versions of each state file stay in the bucket. The newest 5 are always kept. Older ones are deleted after 90 days.
 
-**Teams.** A teammate needs the config file and AWS credentials for the account. The state comes from the bucket, and the lock file stops two runs from changing it at once.
+**Teams.** A teammate needs the project's `.env.aws-bootstrap` and AWS credentials for the account. The state comes from the bucket, and the lock file stops two runs from changing it at once.
 
 ## Bucket
 
