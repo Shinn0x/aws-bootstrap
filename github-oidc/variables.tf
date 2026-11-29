@@ -69,10 +69,10 @@ variable "state_prefix" {
     error_message = "state_prefix must not start or end with / (example: environments)."
   }
 
-  # This role's own state is under bootstrap/
+  # The bootstrap state is under bootstrap/
   validation {
     condition     = var.state_prefix != "bootstrap" && !startswith(var.state_prefix, "bootstrap/")
-    error_message = "state_prefix can't be bootstrap or under it. That is where this role's own state is kept."
+    error_message = "state_prefix can't be bootstrap or under it. That is where the bootstrap state is kept."
   }
 }
 
