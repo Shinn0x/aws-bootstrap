@@ -1,6 +1,6 @@
 # aws-bootstrap
 
-Sets up AWS for a GitHub repository that deploys with Terraform. Run it once from your machine, before the repository's first deploy.
+Sets up AWS for any GitHub repository that deploys with Terraform. Run it from your machine, before the repository's first deploy. Each project keeps its own settings, and this repository holds only the tool.
 
 | Step | Folder | Creates |
 |---|---|---|
@@ -14,6 +14,7 @@ Both steps are Terraform and are safe to run again. Each shows its plan and asks
 - Terraform 1.10 or newer, for the S3 lock file
 - AWS CLI, with credentials for the account that can manage S3 and IAM
 - jq, to check the state after copying it to S3
+- git, to check the project's `origin` remote
 
 ## Usage
 
@@ -24,20 +25,29 @@ cp config/example-github-account.txt config/github-account.txt   # fill in the v
 store-parameters.sh config/github-account.txt
 ```
 
-Then, for each repository:
+Then, for each project, create `.env.aws-bootstrap` at the root of the project and run the script on the project folder:
 
 ```bash
-cp config/example.env config/my-repo.env   # fill in the values
-./bootstrap.sh config/my-repo.env
+cp config/example.env ~/path/to/my-repo/.env.aws-bootstrap   # fill in the values
+./bootstrap.sh ~/path/to/my-repo
 ```
+
+The file holds the AWS account ID, so the project must git-ignore it. A `.env.*` rule in the project's `.gitignore` covers it. The script stops if git would commit it.
 
 Any value can also come from the command line, and the command line wins over the file:
 
 ```bash
-GITHUB_BRANCH=main ./bootstrap.sh config/my-repo.env
+GITHUB_BRANCH=main ./bootstrap.sh ~/path/to/my-repo
 ```
 
 When it finishes, it prints the role ARN and the `gh secret set` commands for `AWS_ROLE_ARN` and `AWS_ACCOUNT_ID`.
+
+## Confirmation
+
+Before it changes anything, the script makes sure it has the right project:
+
+1. The project's `origin` remote must be `<GitHub account>/<GITHUB_REPO>`. The account comes from Parameter Store. A config file copied from another project stops here.
+2. It shows the project folder, repository, branch, AWS account and bucket, and you type the repository name to continue. Anything else stops it, and nothing is changed.
 
 ## Values
 
@@ -54,9 +64,9 @@ Nothing has a default. The script stops if a value is missing, a key is misspell
 | `GITHUB_REPO` | Trust policy, and the folder of step 2's state |
 | `GITHUB_BRANCH` | Trust policy |
 | `GITHUB_REPO_ID` | Trust policy, in GitHub's immutable format |
-| `POLICY_DIR` | Folder in the project with `github-actions-policy.json` and `github-actions-ansible-policy.json` |
+| `POLICY_DIR` | Folder with `github-actions-policy.json` and `github-actions-ansible-policy.json`, relative to the project. For example `ci-policies` |
 
-Files in `config/` are git-ignored because they hold the account and GitHub IDs. Only the two examples are committed.
+`config/` holds the two examples, and your `github-account.txt` for Parameter Store. That file is git-ignored.
 
 The parameters must be `String` parameters in `AWS_REGION`. Terraform checks that the account ID is a number and the username is a valid GitHub name before it changes the trust policy.
 

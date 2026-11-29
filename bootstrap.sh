@@ -6,9 +6,9 @@ set -euo pipefail
 #   2. the GitHub OIDC provider and the CI role, with a state policy and the project's policies
 # Both keep their Terraform state in the bucket, under bootstrap/.
 #
-# Values come from a config file, the command line, or both. The command line wins.
-#   ./bootstrap.sh config/my-project.env
-#   GITHUB_BRANCH=main ./bootstrap.sh config/my-project.env
+# Values come from .env.aws-bootstrap in the project, or the command line. The command line wins.
+#   ./bootstrap.sh ~/path/to/project
+#   GITHUB_BRANCH=main ./bootstrap.sh ~/path/to/project
 #
 # The script starts at main, at the bottom.
 
@@ -24,12 +24,16 @@ OVERRIDE="$BUCKET_DIR/local_override.tf"
 # The bucket's state key. CI can't read bootstrap/.
 BUCKET_KEY="bootstrap/state-bucket/terraform.tfstate"
 
+# Config file in the project folder. Git-ignored there, because it holds the AWS account ID.
+CONFIG_NAME=".env.aws-bootstrap"
+
 # Keys the config file must set
 REQUIRED=(AWS_REGION AWS_ACCOUNT_ID STATE_BUCKET_NAME STATE_PREFIX ENVIRONMENT
   GITHUB_PARAMETER_PREFIX GITHUB_REPO GITHUB_REPO_ID GITHUB_BRANCH POLICY_DIR)
 
-# Folder of the config file. Set by load_config.
-CONFIG_DIR=""
+# Set by the checks
+PROJECT=""      # project folder, absolute
+GITHUB_OWNER="" # GitHub account, from Parameter Store
 
 # ----- Helpers -----
 
@@ -94,12 +98,20 @@ check_tools() {
   done
 }
 
+# The project must be a git repo with a git-ignored config file
+find_project() {
+  [[ -d "$1" ]] || fail "project folder not found: $1"
+  PROJECT="$(cd "$1" && pwd)"
+  git -C "$PROJECT" rev-parse --is-inside-work-tree >/dev/null 2>&1 || fail "$PROJECT is not a git repository"
+  [[ -r "$PROJECT/$CONFIG_NAME" ]] ||
+    fail "$PROJECT/$CONFIG_NAME not found. Copy config/example.env there and fill it in."
+  git -C "$PROJECT" check-ignore -q "$CONFIG_NAME" ||
+    fail "$CONFIG_NAME isn't git-ignored in $PROJECT. It holds the AWS account ID."
+}
+
 # Read KEY=value lines without running the file as code
 load_config() {
-  local config="$1" line key value
-  [[ -n "$config" ]] || return 0
-  [[ -r "$config" ]] || fail "cannot read $config"
-  CONFIG_DIR="$(cd "$(dirname "$config")" && pwd)"
+  local config="$PROJECT/$CONFIG_NAME" line key value
 
   while IFS= read -r line || [[ -n "$line" ]]; do
     [[ "$line" =~ ^[[:space:]]*(#|$) ]] && continue
@@ -123,13 +135,13 @@ check_values() {
   ((${#missing[@]} == 0)) || fail "missing values: ${missing[*]}"
 }
 
-# POLICY_DIR can start with ~ or be relative to the config file
+# POLICY_DIR can start with ~ or be relative to the project
 check_policies() {
   local dir policy
   # A literal ~/ on purpose
   # shellcheck disable=SC2088
   [[ "$POLICY_DIR" == "~/"* ]] && POLICY_DIR="$HOME/${POLICY_DIR:2}"
-  [[ "$POLICY_DIR" == /* || -z "$CONFIG_DIR" ]] || POLICY_DIR="$CONFIG_DIR/$POLICY_DIR"
+  [[ "$POLICY_DIR" == /* ]] || POLICY_DIR="$PROJECT/$POLICY_DIR"
   dir="$(cd "$POLICY_DIR" 2>/dev/null && pwd)" || fail "policy folder not found: $POLICY_DIR"
   POLICY_DIR="$dir"
   for policy in github-actions-policy.json github-actions-ansible-policy.json; do
@@ -145,10 +157,35 @@ check_aws() {
 
   for parameter in username account-id; do
     name="$GITHUB_PARAMETER_PREFIX/$parameter"
-    output=$(aws ssm get-parameter --name "$name" --region "$AWS_REGION" 2>&1) ||
+    output=$(aws ssm get-parameter --name "$name" --region "$AWS_REGION" \
+      --query Parameter.Value --output text 2>&1) ||
       fail "cannot read $name in $AWS_REGION. Store it with store-parameters.sh first.
 $output"
+    if [[ "$parameter" == username ]]; then GITHUB_OWNER="$output"; fi
   done
+}
+
+# The project's origin must be the repo in the config. Then you type its name.
+confirm_project() {
+  local origin repo answer
+  origin=$(git -C "$PROJECT" remote get-url origin 2>/dev/null) || fail "$PROJECT has no origin remote"
+  # git@github.com:OWNER/REPO.git or https://github.com/OWNER/REPO, as OWNER/REPO
+  repo="${origin%.git}"
+  repo="${repo#*github.com[:/]}"
+  [[ "${repo,,}" == "${GITHUB_OWNER,,}/${GITHUB_REPO,,}" ]] ||
+    fail "the origin of $PROJECT is $origin, but $CONFIG_NAME is for $GITHUB_OWNER/$GITHUB_REPO"
+
+  cat <<EOF
+
+Set up AWS for this project?
+  Project:  $PROJECT
+  GitHub:   $GITHUB_OWNER/$GITHUB_REPO, branch $GITHUB_BRANCH
+  AWS:      account $AWS_ACCOUNT_ID, $AWS_REGION
+  Bucket:   $STATE_BUCKET_NAME
+
+EOF
+  read -r -p "Type the repository name to continue: " answer || true
+  [[ "$answer" == "$GITHUB_REPO" ]] || fail "'$answer' is not $GITHUB_REPO. Nothing was changed."
 }
 
 # Values for both folders. Each reads only the ones it declares.
@@ -247,13 +284,15 @@ EOF
 # ----- Start -----
 
 main() {
-  [[ $# -le 1 ]] || fail "usage: $0 [config-file]"
+  [[ $# -eq 1 ]] || fail "usage: $0 <project-folder>"
 
   check_tools
-  load_config "${1:-}"
+  find_project "$1"
+  load_config
   check_values
   check_policies
   check_aws
+  confirm_project
   export_tf_vars
 
   echo "== 1. State bucket"
