@@ -18,17 +18,18 @@ Both steps are Terraform and are safe to run again. Each shows its plan and asks
 
 ## Usage
 
-The GitHub account name and ID come from Parameter Store. Store them once per AWS account with [`store-parameters.sh`](https://github.com/Shinn0x/devops-scripts/tree/main/aws):
+The GitHub account name and ID come from Parameter Store. Store them once per AWS account, in the region you'll use as `AWS_REGION`:
 
 ```bash
-cp config/example-github-account.txt config/github-account.txt   # fill in the values
-store-parameters.sh config/github-account.txt
+aws ssm put-parameter --region ap-southeast-1 --type String --name /github/username --value my-github-user
+aws ssm put-parameter --region ap-southeast-1 --type String --name /github/account-id \
+  --value "$(gh api users/my-github-user --jq .id)"
 ```
 
 Then, for each project, create `.env.aws-bootstrap` at the root of the project and run the script on the project folder:
 
 ```bash
-cp config/example.env ~/path/to/my-repo/.env.aws-bootstrap   # fill in the values
+cp example.env ~/path/to/my-repo/.env.aws-bootstrap   # fill in the values
 ./bootstrap.sh ~/path/to/my-repo
 ```
 
@@ -66,7 +67,7 @@ Nothing has a default. The script stops if a value is missing, a key is misspell
 | `GITHUB_REPO_ID` | Trust policy, in GitHub's immutable format |
 | `POLICY_DIR` | Folder with `github-actions-policy.json` and `github-actions-ansible-policy.json`, relative to the project. For example `ci-policies` |
 
-`config/` holds the two examples, and your `github-account.txt` for Parameter Store. That file is git-ignored.
+Nothing for a project or an account is kept here. The GitHub account is in Parameter Store, and the project's values are in its `.env.aws-bootstrap`.
 
 The parameters must be `String` parameters in `AWS_REGION`. Terraform checks that the account ID is a number and the username is a valid GitHub name before it changes the trust policy.
 

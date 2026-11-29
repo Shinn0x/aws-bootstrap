@@ -7,11 +7,6 @@
 # Temporary file from the first bootstrap.sh run
 *_override.tf
 
-# The GitHub account file for Parameter Store. Only the examples are committed.
-config/*
-!config/example.env
-!config/example-github-account.txt
-
 # Editor backups
 *~
 

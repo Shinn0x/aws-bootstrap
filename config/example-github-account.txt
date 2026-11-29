@@ -1,5 +1,0 @@
-# GitHub account for the OIDC trust policy. Copy to config/github-account.txt and store it:
-#   store-parameters.sh config/github-account.txt
-# Account ID: gh api users/USERNAME --jq .id
-/github/username: my-github-user
-/github/account-id: 1234567

@@ -12,7 +12,7 @@ resource "aws_iam_openid_connect_provider" "github" {
   ]
 }
 
-# GitHub account name and ID, stored in Parameter Store with store-parameters.sh
+# GitHub account name and ID, stored in Parameter Store once per AWS account
 data "aws_ssm_parameter" "github_owner" {
   name = "${var.github_parameter_prefix}/username"
 }

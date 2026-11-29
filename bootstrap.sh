@@ -163,7 +163,7 @@ find_project() {
   PROJECT="$(cd "$1" && pwd)"
   git -C "$PROJECT" rev-parse --is-inside-work-tree >/dev/null 2>&1 || fail "$PROJECT is not a git repository"
   [[ -r "$PROJECT/$CONFIG_NAME" ]] ||
-    fail "$PROJECT/$CONFIG_NAME not found. Copy config/example.env there and fill it in."
+    fail "$PROJECT/$CONFIG_NAME not found. Copy example.env there and fill it in."
 
   # Ignored, and by a .gitignore, so every clone ignores it. Not only .git/info/exclude.
   rule=$(git -C "$PROJECT" check-ignore -v "$CONFIG_NAME") || rule=""
@@ -228,7 +228,7 @@ check_aws() {
     # AWS errors and warnings go to the screen, not into the value
     value=$(aws ssm get-parameter --name "$name" --region "$AWS_REGION" \
       --query Parameter.Value --output text) ||
-      fail "cannot read $name in $AWS_REGION. Store it with store-parameters.sh first."
+      fail "cannot read $name in $AWS_REGION. Store it first, as shown under Usage in README.md."
     if [[ "$parameter" == username ]]; then GITHUB_OWNER="$value"; fi
   done
 }
