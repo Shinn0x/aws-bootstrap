@@ -9,6 +9,3 @@
 
 # Editor backups
 *~
-
-# Old local files from the project repository, kept until the state is in S3
-backup/
