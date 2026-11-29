@@ -87,7 +87,7 @@ resource "aws_iam_role" "github_actions" {
 }
 
 # Same for every project: the identity check and the project's own state.
-# Only files under state_prefix/, so CI can't reach this role's state under bootstrap/.
+# Only files under state_prefix/, so CI can't reach the bootstrap state under bootstrap/.
 data "aws_iam_policy_document" "github_actions_state" {
   statement {
     sid       = "AllowIdentityCheck"

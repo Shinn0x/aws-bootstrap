@@ -4,6 +4,8 @@
 *.tfstate.*
 # Plans can hold secret values
 *.tfplan
+# Temporary file from the first bootstrap.sh run
+*_override.tf
 
 # Config files hold the account and GitHub IDs. Only the examples are committed.
 config/*
