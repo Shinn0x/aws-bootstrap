@@ -15,16 +15,6 @@ variable "aws_account_id" {
   }
 }
 
-variable "environment" {
-  description = "Value for the Environment tag"
-  type        = string
-}
-
-variable "github_repo" {
-  description = "GitHub repository name, used for the Project tag"
-  type        = string
-}
-
 variable "state_bucket_name" {
   description = "S3 bucket that stores Terraform state"
   type        = string

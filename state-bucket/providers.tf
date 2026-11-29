@@ -15,12 +15,11 @@ terraform {
   backend "s3" {}
 }
 
-# Shared values for tags
+# Fixed tags. Every repository shares the bucket.
 locals {
   common_tags = {
-    Project     = var.github_repo
-    Environment = var.environment
-    ManagedBy   = "Terraform"
+    Purpose   = "terraform-state"
+    ManagedBy = "Terraform"
   }
 }
 

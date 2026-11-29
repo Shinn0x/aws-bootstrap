@@ -17,9 +17,8 @@ OIDC_DIR="$ROOT/github-oidc"
 REQUIRED=(AWS_REGION AWS_ACCOUNT_ID STATE_BUCKET_NAME STATE_PREFIX ENVIRONMENT
   GITHUB_PARAMETER_PREFIX GITHUB_REPO GITHUB_REPO_ID GITHUB_BRANCH POLICY_DIR)
 
-# State keys in the bucket. CI can't read bootstrap/.
+# The bucket's state key. CI can't read bootstrap/.
 BUCKET_KEY="bootstrap/state-bucket/terraform.tfstate"
-OIDC_KEY="bootstrap/github-oidc/terraform.tfstate"
 
 fail() {
   echo "Error: $*" >&2
@@ -57,8 +56,28 @@ state_exists() {
 $output"
 }
 
+# Lineage and serial of the state JSON on stdin
+state_id() {
+  jq -r '"\(.lineage) \(.serial)"'
+}
+
+# Copy the local state in <dir> to <key>. Delete the local files only if S3 has the same state.
+move_state() {
+  local dir="$1" key="$2" id
+  shift 2
+  id=$(state_id <"$dir/terraform.tfstate")
+  init_s3 "$dir" "$key" -migrate-state "$@"
+  [[ "$(terraform -chdir="$dir" state pull | state_id)" == "$id" ]] ||
+    fail "the state in S3 doesn't match $dir/terraform.tfstate. The local file is kept."
+  rm -f "$dir/terraform.tfstate" "$dir/terraform.tfstate.backup"
+}
+
 [[ $# -le 1 ]] || fail "usage: $0 [config-file]"
 config="${1:-}"
+
+for tool in aws terraform jq; do
+  command -v "$tool" >/dev/null || fail "$tool not found"
+done
 
 # Read KEY=value lines without running the file as code
 if [[ -n "$config" ]]; then
@@ -116,6 +135,10 @@ export TF_VAR_state_prefix="$STATE_PREFIX"
 export TF_VAR_policy_dir="$POLICY_DIR"
 
 echo "== 1. State bucket"
+override="$BUCKET_DIR/local_override.tf"
+# Left over if a run was killed
+rm -f "$override"
+
 if bucket_exists; then have_bucket=true; else have_bucket=false; fi
 
 if $have_bucket && state_exists "$BUCKET_KEY"; then
@@ -124,42 +147,38 @@ if $have_bucket && state_exists "$BUCKET_KEY"; then
   terraform -chdir="$BUCKET_DIR" apply
 else
   # First run: the bucket can't hold the state yet, so start local
-  override="$BUCKET_DIR/local_override.tf"
   trap 'rm -f "$override"' EXIT
   printf 'terraform {\n  backend "local" {}\n}\n' >"$override"
   terraform -chdir="$BUCKET_DIR" init -reconfigure
 
-  # Import a bucket made before Terraform. Skip what's already imported.
-  if $have_bucket; then
-    managed=""
-    [[ -f "$BUCKET_DIR/terraform.tfstate" ]] && managed=$(terraform -chdir="$BUCKET_DIR" state list)
-    for type in aws_s3_bucket aws_s3_bucket_versioning aws_s3_bucket_server_side_encryption_configuration \
-      aws_s3_bucket_public_access_block aws_s3_bucket_ownership_controls aws_s3_bucket_lifecycle_configuration; do
-      grep -qx "$type.state" <<<"$managed" ||
-        terraform -chdir="$BUCKET_DIR" import "$type.state" "$STATE_BUCKET_NAME"
-    done
+  # Import a bucket made before Terraform. Apply rewrites its settings.
+  managed=""
+  [[ -f "$BUCKET_DIR/terraform.tfstate" ]] && managed=$(terraform -chdir="$BUCKET_DIR" state list)
+  if $have_bucket && ! grep -qx aws_s3_bucket.state <<<"$managed"; then
+    terraform -chdir="$BUCKET_DIR" import aws_s3_bucket.state "$STATE_BUCKET_NAME"
   fi
 
   # Shows the plan and asks before changing anything
   terraform -chdir="$BUCKET_DIR" apply
 
-  # Move the state to S3. It's from this run, so don't ask.
+  # Stop if someone else saved the bucket's state during this run
+  state_exists "$BUCKET_KEY" &&
+    fail "s3://$STATE_BUCKET_NAME/$BUCKET_KEY appeared during this run. The local state is kept."
+
+  # Nothing is at the key yet, so copy without asking
   echo "Moving the bucket's state to s3://$STATE_BUCKET_NAME/$BUCKET_KEY"
   rm "$override"
-  init_s3 "$BUCKET_DIR" "$BUCKET_KEY" -migrate-state -force-copy
-  [[ -n "$(terraform -chdir="$BUCKET_DIR" state list)" ]] ||
-    fail "the state in S3 is empty after the copy. The local file is kept."
-  rm -f "$BUCKET_DIR/terraform.tfstate" "$BUCKET_DIR/terraform.tfstate.backup"
+  move_state "$BUCKET_DIR" "$BUCKET_KEY" -force-copy
 fi
 
 echo "== 2. GitHub OIDC role"
+# One state file per repository
+OIDC_KEY="bootstrap/github-oidc/$GITHUB_REPO/terraform.tfstate"
+
 if [[ -f "$OIDC_DIR/terraform.tfstate" ]]; then
   # Old local state. Copy it to S3 once. Terraform asks first.
   echo "Copying the local state to s3://$STATE_BUCKET_NAME/$OIDC_KEY"
-  init_s3 "$OIDC_DIR" "$OIDC_KEY" -migrate-state
-  [[ -n "$(terraform -chdir="$OIDC_DIR" state list)" ]] ||
-    fail "the state in S3 is empty after the copy. The local file is kept."
-  rm -f "$OIDC_DIR/terraform.tfstate" "$OIDC_DIR/terraform.tfstate.backup"
+  move_state "$OIDC_DIR" "$OIDC_KEY"
 else
   init_s3 "$OIDC_DIR" "$OIDC_KEY" -reconfigure
 fi
