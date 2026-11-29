@@ -108,6 +108,18 @@ local_state_id() {
   echo "$id"
 }
 
+# The state JSON on stdin without lineage and serial, with keys and check results sorted.
+# terraform state push to an empty key gives the copy a new lineage and serial 1,
+# and Terraform writes check_results in a different order each time,
+# so a copy is checked by everything else, in a fixed order.
+state_body() {
+  jq -S 'del(.lineage, .serial)
+    | if .check_results then
+        .check_results |= (map(if .objects then .objects |= sort_by(.object_addr) else . end)
+                           | sort_by(.config_addr))
+      else . end'
+}
+
 # True if the state JSON on stdin is step 2's state for this account and repository
 is_this_project() {
   jq -e --arg account "$AWS_ACCOUNT_ID" --arg repo "/$GITHUB_REPO@$GITHUB_REPO_ID:" \
@@ -118,8 +130,9 @@ is_this_project() {
 # Copy the local state in <dir> to <key>, then delete the local files.
 # Terraform never sees the local file, so it can't ask about it or empty it.
 move_state() {
-  local dir="$1" key="$2" file="$1/terraform.tfstate" id
-  id=$(local_state_id "$file") || exit 1
+  local dir="$1" key="$2" file="$1/terraform.tfstate" body
+  local_state_id "$file" >/dev/null || exit 1
+  body=$(state_body <"$file")
   state_exists "$key" &&
     fail "s3://$STATE_BUCKET_NAME/$key already has a state, so $file isn't copied. Compare the two, keep one, and run again."
 
@@ -128,7 +141,7 @@ move_state() {
   MOVING="$file"
   init_s3 "$dir" "$key" -reconfigure
   terraform -chdir="$dir" state push "$file.to-s3"
-  [[ "$(terraform -chdir="$dir" state pull | state_id)" == "$id" ]] ||
+  [[ "$(terraform -chdir="$dir" state pull | state_body)" == "$body" ]] ||
     fail "the state in S3 doesn't match $file. The local file is kept."
   rm -f "$file.to-s3" "$dir/terraform.tfstate.backup"
   MOVING=""
