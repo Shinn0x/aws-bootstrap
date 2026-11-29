@@ -15,9 +15,15 @@ variable "aws_account_id" {
   }
 }
 
+# The GitHub environment the role trusts, like dev or prod. Also the Environment tag.
 variable "environment" {
-  description = "Value for the Environment tag"
+  description = "Environment this role is for"
   type        = string
+
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9-]*$", var.environment))
+    error_message = "environment must be lowercase letters, numbers or hyphens, starting with a letter (example: dev)."
+  }
 }
 
 # Parameter Store path with the GitHub account: <prefix>/username and <prefix>/account-id
@@ -31,7 +37,7 @@ variable "github_parameter_prefix" {
   }
 }
 
-# GitHub repository and branch allowed to assume the role
+# GitHub repository allowed to assume the role
 
 variable "github_repo" {
   description = "GitHub repository name"
@@ -48,18 +54,13 @@ variable "github_repo_id" {
   }
 }
 
-variable "github_branch" {
-  description = "Branch allowed to assume the AWS role"
-  type        = string
-}
-
 # State bucket the role may read and write
 variable "state_bucket_name" {
   description = "S3 bucket that stores Terraform state"
   type        = string
 }
 
-# Folder in the state bucket with the project's state. CI may read and write only here.
+# Folder in the state bucket with the project's state. CI may read and write only <prefix>/<environment>/.
 variable "state_prefix" {
   description = "Key prefix of the project's state files, e.g. environments"
   type        = string

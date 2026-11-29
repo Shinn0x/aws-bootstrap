@@ -4,12 +4,17 @@ output "aws_account_id" {
   value       = data.aws_caller_identity.current.account_id
 }
 
-output "github_oidc_provider_arn" {
-  description = "GitHub OIDC provider ARN"
-  value       = aws_iam_openid_connect_provider.github.arn
+output "environment" {
+  description = "Environment this role is for"
+  value       = var.environment
 }
 
-# Use this value for the AWS_ROLE_ARN repository secret
+output "github_oidc_provider_arn" {
+  description = "GitHub OIDC provider ARN"
+  value       = data.aws_iam_openid_connect_provider.github.arn
+}
+
+# Use this value for the AWS_ROLE_ARN secret of the GitHub environment
 output "github_actions_role_arn" {
   description = "IAM role ARN for GitHub Actions"
   value       = aws_iam_role.github_actions.arn
