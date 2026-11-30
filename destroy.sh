@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Removes what bootstrap.sh made for one environment:
-#   1. the environment's CI role and its policies
-#   2. the GitHub OIDC provider, once no role in the account trusts it
+# Removes the CI role and its policies that bootstrap.sh made for one environment.
 # The environment's state bucket and every state file stay, for reference.
+# The GitHub OIDC provider stays too. It belongs to the account, not to a project.
 #
 #   ./destroy.sh ~/path/to/project dev
 #
@@ -31,44 +30,19 @@ check_role_state() {
     fail "nothing to destroy: there's no state at s3://$BUCKET/$ROLE_KEY"
 
   # An old state that bootstrap.sh hasn't applied yet still has the shared provider.
-  # terraform destroy ignores the removed block, so it would delete it.
+  # terraform destroy ignores the removed block, so it would delete it. bootstrap.sh's apply
+  # removes it from the state without deleting it.
   init_s3 "$OIDC_DIR" "$BUCKET" "$ROLE_KEY" -reconfigure
   managed=$(terraform -chdir="$OIDC_DIR" state list)
   ! grep -qxF aws_iam_openid_connect_provider.github <<<"$managed" ||
-    fail "the $ENVIRONMENT state still has the GitHub OIDC provider. Run bootstrap.sh for $ENVIRONMENT first, so step 2 takes it over."
+    fail "the $ENVIRONMENT state still has the GitHub OIDC provider. Run bootstrap.sh for $ENVIRONMENT first, which removes it from the state without deleting it."
 }
 
-# ----- Step 1: CI role -----
+# ----- CI role -----
 
 destroy_github_role() {
   # Shows the plan and asks before deleting anything
   terraform -chdir="$OIDC_DIR" destroy
-}
-
-# ----- Step 2: GitHub OIDC provider -----
-
-# Deleted only when no role in the account trusts it, from this repository or any other
-destroy_github_provider() {
-  local roles role
-  # IAM can still list the role just deleted for a moment, so it's left out
-  roles=$(aws iam list-roles --output json \
-    --query "Roles[?contains(to_string(AssumeRolePolicyDocument), '$PROVIDER_HOST')].RoleName" |
-    jq -r --arg deleted "github-actions-terraform-role$NAME_SUFFIX" '.[]? | select(. != $deleted)')
-
-  if [[ -n "$roles" ]]; then
-    echo "The provider stays. These roles still trust it:"
-    while IFS= read -r role; do echo "  $role"; done <<<"$roles"
-    return 0
-  fi
-  find_provider_bucket
-  if [[ -z "$PROVIDER_BUCKET" ]]; then
-    echo "The provider isn't managed by aws-bootstrap. Nothing to delete."
-    return 0
-  fi
-
-  init_s3 "$PROVIDER_DIR" "$PROVIDER_BUCKET" "$PROVIDER_KEY" -reconfigure
-  # Shows the plan and asks before deleting anything
-  terraform -chdir="$PROVIDER_DIR" destroy
 }
 
 # ----- Start -----
@@ -90,14 +64,11 @@ main() {
   confirm_project "Destroy the CI role for this environment?" "<repository>/<environment>" "$GITHUB_REPO/$ENVIRONMENT"
   export_tf_vars
 
-  echo "== 1. CI role for $ENVIRONMENT"
+  echo "== CI role for $ENVIRONMENT"
   destroy_github_role
 
-  echo "== 2. GitHub OIDC provider"
-  destroy_github_provider
-
   echo
-  echo "Done. The state bucket $BUCKET and its state files stay."
+  echo "Done. The state bucket $BUCKET, its state files and the account's GitHub OIDC provider stay."
 }
 
 main "$@"

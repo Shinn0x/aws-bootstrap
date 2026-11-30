@@ -8,7 +8,6 @@
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BUCKET_DIR="$ROOT/state-bucket"
-PROVIDER_DIR="$ROOT/github-provider"
 OIDC_DIR="$ROOT/github-oidc"
 
 # Temporary file that keeps step 1's state local on the first run
@@ -20,9 +19,8 @@ MAIN_ENVIRONMENT="prod"
 
 # State keys in an environment's bucket. CI can't read bootstrap/.
 BUCKET_KEY="bootstrap/state-bucket/terraform.tfstate"
-PROVIDER_KEY="bootstrap/github-provider/terraform.tfstate"
 
-# GitHub's OIDC issuer. AWS allows one provider for it per account.
+# GitHub's OIDC issuer. AWS allows one provider for it per account, made once by hand.
 PROVIDER_HOST="token.actions.githubusercontent.com"
 
 # Config file in the project folder. Git-ignored there, because it holds the AWS account ID.
@@ -38,7 +36,6 @@ ENVIRONMENT=""     # from the command line, one of ENVIRONMENTS
 NAME_SUFFIX=""     # empty for prod, -<environment> for the others
 BUCKET=""          # the environment's state bucket
 ROLE_KEY=""        # state key of the environment's CI role, in BUCKET
-PROVIDER_BUCKET="" # bucket with the GitHub OIDC provider's state
 GITHUB_OWNER=""    # GitHub account, from Parameter Store
 FROM_SHELL=""      # keys your shell set before the config file was read
 
@@ -137,20 +134,6 @@ state_exists() {
   grep -q "(404)" <<<"$output" && return 1
   fail "cannot check s3://$1/$2:
 $output"
-}
-
-# Sets PROVIDER_BUCKET to the bucket that has the provider's state, or to "" if none has.
-# One provider serves every environment, so its state is in one of their buckets.
-find_provider_bucket() {
-  local env bucket
-  PROVIDER_BUCKET=""
-  for env in $ENVIRONMENTS; do
-    bucket=$(bucket_for "$env")
-    if bucket_exists "$bucket" && state_exists "$bucket" "$PROVIDER_KEY"; then
-      PROVIDER_BUCKET="$bucket"
-      return 0
-    fi
-  done
 }
 
 # Stops if a state file under <prefix> in <bucket> still lists resources.

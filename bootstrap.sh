@@ -3,10 +3,10 @@ set -euo pipefail
 
 # Sets up AWS for one environment of a GitHub repository:
 #   1. the environment's S3 bucket for Terraform state
-#   2. the GitHub OIDC provider, once per account
-#   3. the environment's CI role, with a state policy and the project's policies
+#   2. the environment's CI role, with a state policy and the project's policies
 # prod keeps the plain names. Other environments add -<environment>, like my-state-bucket-dev.
 # Each step keeps its Terraform state in the environment's bucket, under bootstrap/.
+# The GitHub OIDC provider is made once per account by hand (README: Usage). The script only checks it.
 #
 # Values come from .env.aws-bootstrap in the project, or the command line. The command line wins.
 #   ./bootstrap.sh ~/path/to/project dev
@@ -121,6 +121,23 @@ check_local_role_state() {
     fail "$OIDC_DIR/terraform.tfstate is the old CI role, which $MAIN_ENVIRONMENT takes over. Run bootstrap.sh for $MAIN_ENVIRONMENT first."
 }
 
+# The account's GitHub OIDC provider, which every role trusts. Made once by hand, so no
+# project's state tracks it and no project can change or delete it.
+check_github_provider() {
+  local arn="arn:aws:iam::$AWS_ACCOUNT_ID:oidc-provider/$PROVIDER_HOST" output
+  if ! output=$(aws iam get-open-id-connect-provider --open-id-connect-provider-arn "$arn" \
+    --query ClientIDList --output text 2>&1); then
+    grep -q NoSuchEntity <<<"$output" || fail "cannot check the GitHub OIDC provider:
+$output"
+    fail "the account has no GitHub OIDC provider. Create it once per account, then run again:
+  aws iam create-open-id-connect-provider --url https://$PROVIDER_HOST --client-id-list sts.amazonaws.com"
+  fi
+  # The roles trust tokens for this audience only
+  tr -s '[:space:]' '\n' <<<"$output" | grep -qxF sts.amazonaws.com ||
+    fail "the GitHub OIDC provider doesn't have the client ID sts.amazonaws.com, so no role could use it. Add it:
+  aws iam add-client-id-to-open-id-connect-provider --open-id-connect-provider-arn $arn --client-id sts.amazonaws.com"
+}
+
 # ----- Step 1: state bucket -----
 
 setup_state_bucket() {
@@ -175,30 +192,7 @@ import_bucket() {
   done
 }
 
-# ----- Step 2: GitHub OIDC provider -----
-
-# One per account. An existing one, made by an older version or by hand, is imported.
-setup_github_provider() {
-  local managed=""
-  find_provider_bucket
-  if [[ -n "$PROVIDER_BUCKET" ]]; then
-    init_s3 "$PROVIDER_DIR" "$PROVIDER_BUCKET" "$PROVIDER_KEY" -reconfigure
-    managed=$(terraform -chdir="$PROVIDER_DIR" state list)
-  else
-    # No bucket has its state yet. It goes in prod's bucket if there is one, otherwise in this one.
-    PROVIDER_BUCKET="$BUCKET"
-    if has_main && bucket_exists "$STATE_BUCKET_NAME"; then PROVIDER_BUCKET="$STATE_BUCKET_NAME"; fi
-    init_s3 "$PROVIDER_DIR" "$PROVIDER_BUCKET" "$PROVIDER_KEY" -reconfigure
-  fi
-  echo "State: s3://$PROVIDER_BUCKET/$PROVIDER_KEY"
-  import_if_exists "$PROVIDER_DIR" aws_iam_openid_connect_provider.github \
-    "arn:aws:iam::$AWS_ACCOUNT_ID:oidc-provider/$PROVIDER_HOST" "$managed"
-
-  # Shows the plan and asks before changing anything
-  terraform -chdir="$PROVIDER_DIR" apply
-}
-
-# ----- Step 3: CI role for the environment -----
+# ----- Step 2: CI role for the environment -----
 
 setup_github_role() {
   local file="$OIDC_DIR/terraform.tfstate"
@@ -212,8 +206,8 @@ setup_github_role() {
       fail "$file isn't the state for $GITHUB_REPO in account $AWS_ACCOUNT_ID. Move it away and run again."
     move_state "$OIDC_DIR" "$BUCKET" "$ROLE_KEY"
   else
-    # The old role in S3 is prod's too. A repository named like a step must not take that step's state.
-    if [[ "$ENVIRONMENT" == "$MAIN_ENVIRONMENT" && "$old_key" != "$BUCKET_KEY" && "$old_key" != "$PROVIDER_KEY" ]] &&
+    # The old role in S3 is prod's too. A repository named like step 1 must not take its state.
+    if [[ "$ENVIRONMENT" == "$MAIN_ENVIRONMENT" && "$old_key" != "$BUCKET_KEY" ]] &&
       ! state_exists "$BUCKET" "$ROLE_KEY" && state_exists "$BUCKET" "$old_key"; then
       move_old_key "$BUCKET" "$old_key" "$ROLE_KEY"
     fi
@@ -257,6 +251,7 @@ main() {
   check_environment "$2"
   check_policies
   check_aws
+  check_github_provider
   check_local_role_state
   check_moved_environments
   confirm_project "Set up AWS for this environment?" "the repository name" "$GITHUB_REPO"
@@ -265,10 +260,7 @@ main() {
   echo "== 1. State bucket for $ENVIRONMENT"
   setup_state_bucket
 
-  echo "== 2. GitHub OIDC provider"
-  setup_github_provider
-
-  echo "== 3. CI role for $ENVIRONMENT"
+  echo "== 2. CI role for $ENVIRONMENT"
   setup_github_role
 
   print_summary
