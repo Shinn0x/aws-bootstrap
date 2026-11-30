@@ -15,9 +15,26 @@ variable "aws_account_id" {
   }
 }
 
+# The GitHub environment the role trusts, like dev or prod. Also the Environment tag.
 variable "environment" {
-  description = "Value for the Environment tag"
+  description = "Environment this role is for"
   type        = string
+
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9-]*$", var.environment))
+    error_message = "environment must be lowercase letters, numbers or hyphens, starting with a letter (example: dev)."
+  }
+}
+
+# Added to every name: empty for prod, -<environment> for the others. bootstrap.sh sets it.
+variable "name_suffix" {
+  description = "Suffix for the role and policy names, e.g. -dev"
+  type        = string
+
+  validation {
+    condition     = can(regex("^(-[a-z][a-z0-9-]*)?$", var.name_suffix))
+    error_message = "name_suffix must be empty or a hyphen and the environment name (example: -dev)."
+  }
 }
 
 # Parameter Store path with the GitHub account: <prefix>/username and <prefix>/account-id
@@ -38,6 +55,11 @@ variable "github_repo" {
   type        = string
 }
 
+variable "github_branch" {
+  description = "Branch the role trusts, together with the environment"
+  type        = string
+}
+
 variable "github_repo_id" {
   description = "Immutable GitHub repository ID"
   type        = string
@@ -48,18 +70,13 @@ variable "github_repo_id" {
   }
 }
 
-variable "github_branch" {
-  description = "Branch allowed to assume the AWS role"
-  type        = string
-}
-
-# State bucket the role may read and write
+# The environment's state bucket. The role may read and write only <prefix>/<environment>/ in it.
 variable "state_bucket_name" {
-  description = "S3 bucket that stores Terraform state"
+  description = "S3 bucket that stores the environment's Terraform state"
   type        = string
 }
 
-# Folder in the state bucket with the project's state. CI may read and write only here.
+# Folder in the state bucket with the project's state. CI may read and write only <prefix>/<environment>/.
 variable "state_prefix" {
   description = "Key prefix of the project's state files, e.g. environments"
   type        = string
