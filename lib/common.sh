@@ -312,6 +312,7 @@ export_tf_vars() {
   export TF_VAR_aws_region="$AWS_REGION"
   export TF_VAR_aws_account_id="$AWS_ACCOUNT_ID"
   export TF_VAR_environment="$ENVIRONMENT"
+  export TF_VAR_main_environment="$MAIN_ENVIRONMENT"
   export TF_VAR_name_suffix="$NAME_SUFFIX"
   export TF_VAR_github_parameter_prefix="$GITHUB_PARAMETER_PREFIX"
   export TF_VAR_github_repo="$GITHUB_REPO"
