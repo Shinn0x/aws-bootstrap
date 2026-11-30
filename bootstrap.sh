@@ -231,7 +231,8 @@ Done.
   Trusts:  $subject, on $GITHUB_BRANCH
   State:   s3://$BUCKET/$STATE_PREFIX/$ENVIRONMENT/  (the bucket and key for the project's $ENVIRONMENT backend)
 
-Set the secrets if they changed. AWS_ROLE_ARN belongs to the $ENVIRONMENT environment in GitHub:
+Set the secrets if they changed. AWS_ROLE_ARN belongs to the $ENVIRONMENT environment in GitHub,
+which must exist first (README: GitHub environments):
   gh secret set AWS_ROLE_ARN --env $ENVIRONMENT --repo $owner/$GITHUB_REPO --body "$role_arn"
   gh secret set AWS_ACCOUNT_ID --repo $owner/$GITHUB_REPO --body "$AWS_ACCOUNT_ID"
 EOF
