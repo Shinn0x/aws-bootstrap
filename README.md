@@ -5,10 +5,11 @@ Sets up AWS for any GitHub repository that deploys with Terraform. Each environm
 | Step | Folder | Creates | Scope |
 |---|---|---|---|
 | 1 | `state-bucket/` | S3 bucket for the environment's Terraform state, with versioning, encryption, no public access and lifecycle rules | One per environment |
-| 2 | `github-provider/` | GitHub OIDC provider | One per account, shared by every role |
-| 3 | `github-oidc/` | CI role for the environment, with a state policy and the project's two policies | One per repository and environment |
+| 2 | `github-oidc/` | CI role for the environment, with a state policy and the project's two policies | One per repository and environment |
 
 Every step is Terraform and is safe to run again. Each shows its plan and asks before changing anything.
+
+The GitHub OIDC provider, which every role trusts, isn't made by the script. AWS allows one per account and every project shares it, so you create it once by hand. See [Usage](#usage).
 
 ## Names
 
@@ -21,7 +22,7 @@ prod keeps the plain names. Every other environment adds `-<environment>`, so yo
 | Policies | `github-actions-*-policy-dev` | `github-actions-*-policy` |
 | `Environment` tag | `dev` | `prod` |
 
-The GitHub OIDC provider has no environment in its name or tags. AWS allows one per account, and every role uses it.
+The GitHub OIDC provider isn't in this table. There's one per account, made by hand, and every role uses it.
 
 ## Requirements
 
@@ -39,6 +40,16 @@ aws ssm put-parameter --region ap-southeast-1 --type String --name /github/usern
 aws ssm put-parameter --region ap-southeast-1 --type String --name /github/account-id \
   --value "$(gh api users/my-github-user --jq .id)"
 ```
+
+Create the GitHub OIDC provider once per account too:
+
+```bash
+aws iam create-open-id-connect-provider \
+  --url https://token.actions.githubusercontent.com \
+  --client-id-list sts.amazonaws.com
+```
+
+No Terraform state tracks it, so no project can change it or delete it, and two projects in the account can't disagree about it. `bootstrap.sh` checks it exists and has the `sts.amazonaws.com` client ID, and stops before changing anything if not, with the command to run. AWS checks GitHub's certificate itself, so it needs no thumbprint.
 
 Then, for each project, create `.env.aws-bootstrap` at the root of the project, and run the script once for each environment:
 
@@ -105,7 +116,7 @@ Nothing has a default. The script stops if a value is missing, a key is misspell
 | `STATE_PREFIX` | Folder in each bucket with the project's state, for example `environments`. Each role may read and write only `<STATE_PREFIX>/<environment>/` in its bucket. It can't be `bootstrap`. |
 | `ENVIRONMENTS` | The project's environments, for example `dev prod`. The command line picks one. A name that isn't listed stops the script, so a typo can't make a new bucket or role. Names are lowercase letters, numbers and hyphens, and each bucket name must fit in 63 characters. |
 | `GITHUB_PARAMETER_PREFIX` | Where Terraform reads `<prefix>/username` and `<prefix>/account-id` for the trust policy |
-| `GITHUB_REPO` | Trust policy, and the folder of step 3's state |
+| `GITHUB_REPO` | Trust policy, and the folder of step 2's state |
 | `GITHUB_REPO_ID` | Trust policy, in GitHub's immutable format |
 | `GITHUB_BRANCH` | Trust policy: the branch every environment deploys from, for example `main` |
 | `POLICY_DIR` | Folder with `github-actions-policy.json` and `github-actions-ansible-policy.json`, relative to the project. For example `ci-policies` |
@@ -141,13 +152,11 @@ Each environment's bucket holds that environment's state, with an S3 lock file. 
 ```
 s3://<STATE_BUCKET_NAME>-dev/
   bootstrap/state-bucket/terraform.tfstate                 step 1, the bucket itself
-  bootstrap/github-oidc/<GITHUB_REPO>/terraform.tfstate    step 3, dev's role
+  bootstrap/github-oidc/<GITHUB_REPO>/terraform.tfstate    step 2, dev's role
   <STATE_PREFIX>/dev/...                                   the project's dev state, written by CI
 ```
 
 prod's bucket, `<STATE_BUCKET_NAME>`, has the same layout for prod.
-
-The provider's state, `bootstrap/github-provider/terraform.tfstate`, is in one bucket only, because there's one provider. Step 2 uses the bucket that already has it. If none has it, step 2 puts it in prod's bucket, or in the current environment's bucket if prod's doesn't exist yet. Only the buckets of the environments in `ENVIRONMENTS` are searched, so keep an environment listed while its bucket holds the provider's state.
 
 CI can't read or change `bootstrap/`, or another environment's bucket.
 
@@ -161,7 +170,7 @@ CI can't read or change `bootstrap/`, or another environment's bucket.
 
 If the run stops part way, run it again. It continues from the local state. Once the bucket's state is in S3, a leftover `state-bucket/terraform.tfstate` stops the script, so an old copy can't replace the bucket's state.
 
-**Step 2.** If the account already has the GitHub provider, for example from an older version of this script, step 2 imports it.
+**The provider in older states.** The first versions kept the GitHub provider in the role's state. The prod run removes it from that state without deleting it. A version that had a separate provider step kept its state at `bootstrap/github-provider/terraform.tfstate` in one of the buckets. Nothing reads that file any more. Delete it, and the provider stays.
 
 **Older state for the role.** Older versions had one role, `github-actions-terraform-role`, for every environment. prod keeps that name, so prod takes the old state over:
 - **On disk** (`github-oidc/terraform.tfstate`): the prod run copies it to prod's bucket. A dev run stops until prod has done that.
@@ -187,14 +196,20 @@ When an environment is finished:
 
 1. **Destroy the environment's own resources first,** with the project's destroy workflow. CI needs the role to do that. `destroy.sh` stops if any state file under `STATE_PREFIX/<environment>/` in the environment's bucket still lists resources.
 2. **The role.** `destroy.sh` deletes the environment's role and its three policies. Terraform shows the plan and asks.
-3. **The GitHub OIDC provider.** It's deleted only if no role in the account trusts it any more, from this repository or any other. Otherwise it stays, and the script lists the roles that use it. Terraform asks again before deleting it.
 
 **What stays:** the environment's bucket and every state file in it, including the emptied ones, for reference. Versioning keeps their history. To bring an environment back, run `./bootstrap.sh` for it again.
+
+The GitHub OIDC provider stays too. It belongs to the account, and other projects may use it. When no role in the account trusts it any more, you can delete it by hand:
+
+```bash
+aws iam delete-open-id-connect-provider \
+  --open-id-connect-provider-arn arn:aws:iam::<account-id>:oidc-provider/token.actions.githubusercontent.com
+```
 
 **Guards:**
 - You type `<repository>/<environment>` to continue.
 - The script stops if the environment has no bucket or no role state.
-- It stops if the role's state still has the provider. That happens with prod's old state before `bootstrap.sh` has applied it. `terraform destroy` would delete the shared provider, so run `bootstrap.sh` for prod first.
+- It stops if the role's state still has the provider. That happens with prod's old state before `bootstrap.sh` has applied it. `terraform destroy` would delete the shared provider, so run `bootstrap.sh` for prod first, which removes it from the state without deleting it.
 
 ## Upgrading
 
@@ -202,7 +217,7 @@ From a version with one bucket and one role for every environment. Your existing
 
 1. In `.env.aws-bootstrap`, replace `ENVIRONMENT=...` with `ENVIRONMENTS=dev prod`. Keep `GITHUB_BRANCH`. The script stops on the old key.
 2. **Destroy dev** with the project's current destroy workflow, while the old role still reaches it. dev's state is in prod's bucket, and its new role can't read that bucket. Both `./bootstrap.sh` runs stop while any state under `<STATE_PREFIX>/` in prod's bucket, outside `<STATE_PREFIX>/prod/`, still lists resources. The emptied state file stays.
-3. Run `./bootstrap.sh <project> dev`. It creates `<STATE_BUCKET_NAME>-dev` and the `-dev` role, and imports the provider into prod's bucket. If the old role's state is still on disk at `github-oidc/terraform.tfstate`, run prod first: that state is prod's, and the dev run stops until prod has moved it.
+3. Run `./bootstrap.sh <project> dev`. It creates `<STATE_BUCKET_NAME>-dev` and the `-dev` role. The old version made the GitHub provider, so it's already there. If the old role's state is still on disk at `github-oidc/terraform.tfstate`, run prod first: that state is prod's, and the dev run stops until prod has moved it.
 4. Run `./bootstrap.sh <project> prod`. It updates the existing bucket and role in place:
    - The role's trust adds the `prod` environment and the repository IDs to the `main` branch.
    - Its state access changes to `<STATE_PREFIX>/prod/`.

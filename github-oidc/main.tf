@@ -3,7 +3,7 @@ data "aws_caller_identity" "current" {
 
 }
 
-# The GitHub OIDC provider. Step 2, in github-provider/, owns it.
+# The account's GitHub OIDC provider, made once by hand (README: Usage). Every role trusts it.
 data "aws_iam_openid_connect_provider" "github" {
   url = "https://token.actions.githubusercontent.com"
 }
