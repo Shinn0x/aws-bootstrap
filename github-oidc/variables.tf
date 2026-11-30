@@ -26,6 +26,17 @@ variable "environment" {
   }
 }
 
+# Added to every name: empty for prod, -<environment> for the others. bootstrap.sh sets it.
+variable "name_suffix" {
+  description = "Suffix for the role and policy names, e.g. -dev"
+  type        = string
+
+  validation {
+    condition     = can(regex("^(-[a-z][a-z0-9-]*)?$", var.name_suffix))
+    error_message = "name_suffix must be empty or a hyphen and the environment name (example: -dev)."
+  }
+}
+
 # Parameter Store path with the GitHub account: <prefix>/username and <prefix>/account-id
 variable "github_parameter_prefix" {
   description = "Parameter Store path for the GitHub account, e.g. /github"
@@ -37,10 +48,15 @@ variable "github_parameter_prefix" {
   }
 }
 
-# GitHub repository allowed to assume the role
+# GitHub repository and branch allowed to assume the role
 
 variable "github_repo" {
   description = "GitHub repository name"
+  type        = string
+}
+
+variable "github_branch" {
+  description = "Branch the role trusts, together with the environment"
   type        = string
 }
 
@@ -54,9 +70,9 @@ variable "github_repo_id" {
   }
 }
 
-# State bucket the role may read and write
+# The environment's state bucket. The role may read and write only <prefix>/<environment>/ in it.
 variable "state_bucket_name" {
-  description = "S3 bucket that stores Terraform state"
+  description = "S3 bucket that stores the environment's Terraform state"
   type        = string
 }
 

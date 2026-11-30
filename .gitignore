@@ -6,6 +6,8 @@
 *.tfplan
 # Temporary file from the first bootstrap.sh run
 *_override.tf
+# Held while bootstrap.sh or destroy.sh runs
+.run-lock/
 
 # Editor backups
 *~

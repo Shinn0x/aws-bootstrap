@@ -26,6 +26,11 @@ output "github_owner" {
 }
 
 output "github_oidc_subject" {
-  description = "OIDC sub claim the role trusts. Compare it with the sub of a workflow that gets AccessDenied."
+  description = "OIDC sub claim the role trusts, immutable form. Compare it with the sub of a workflow that gets AccessDenied."
   value       = local.github_oidc_subject
+}
+
+output "github_oidc_claims" {
+  description = "Other OIDC claims the role checks: owner and repository IDs, environment and branch"
+  value       = local.github_claims
 }

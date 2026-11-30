@@ -1,8 +1,8 @@
-# Terraform state bucket. Its own state is in it too, under bootstrap/state-bucket/.
+# Terraform state bucket for one environment. Its own state is in it too, under bootstrap/state-bucket/.
 resource "aws_s3_bucket" "state" {
   bucket = var.state_bucket_name
 
-  # Holds all the state, so never delete it
+  # Holds the environment's state, so never delete it
   lifecycle {
     prevent_destroy = true
   }

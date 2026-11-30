@@ -31,12 +31,23 @@ locals {
   github_owner    = data.aws_ssm_parameter.github_owner.insecure_value
   github_owner_id = data.aws_ssm_parameter.github_owner_id.insecure_value
 
-  # GitHub's immutable subject for a job that uses a GitHub environment:
-  # repo:OWNER@OWNER_ID/REPO@REPO_ID:environment:ENVIRONMENT
-  github_oidc_subject = "repo:${local.github_owner}@${local.github_owner_id}/${var.github_repo}@${var.github_repo_id}:environment:${var.environment}"
+  # The sub claim of a job that uses a GitHub environment, in GitHub's immutable and name forms:
+  #   repo:OWNER@OWNER_ID/REPO@REPO_ID:environment:ENVIRONMENT
+  #   repo:OWNER/REPO:environment:ENVIRONMENT
+  # Either is accepted. The ID claims below pin the repository either way.
+  github_oidc_subject         = "repo:${local.github_owner}@${local.github_owner_id}/${var.github_repo}@${var.github_repo_id}:environment:${var.environment}"
+  github_oidc_subject_by_name = "repo:${local.github_owner}/${var.github_repo}:environment:${var.environment}"
+
+  # Claims every token must match. AWS STS checks these GitHub claims since January 2026.
+  github_claims = {
+    repository_owner_id = local.github_owner_id
+    repository_id       = var.github_repo_id
+    environment         = var.environment
+    ref                 = "refs/heads/${var.github_branch}"
+  }
 }
 
-# Only jobs in this repository that use this GitHub environment can assume the role
+# Only jobs in this repository, in this GitHub environment and on this branch, can assume the role
 data "aws_iam_policy_document" "github_assume_role" {
   statement {
     effect = "Allow"
@@ -67,15 +78,26 @@ data "aws_iam_policy_document" "github_assume_role" {
       variable = "token.actions.githubusercontent.com:sub"
 
       values = [
-        local.github_oidc_subject
+        local.github_oidc_subject,
+        local.github_oidc_subject_by_name
       ]
+    }
+
+    dynamic "condition" {
+      for_each = local.github_claims
+
+      content {
+        test     = "StringEquals"
+        variable = "token.actions.githubusercontent.com:${condition.key}"
+        values   = [condition.value]
+      }
     }
   }
 }
 
 # The CI role for one environment
 resource "aws_iam_role" "github_actions" {
-  name               = "github-actions-terraform-role-${var.environment}"
+  name               = "github-actions-terraform-role${var.name_suffix}"
   assume_role_policy = data.aws_iam_policy_document.github_assume_role.json
 
   # Stop before changing the trust policy if a parameter holds the wrong thing
@@ -115,7 +137,7 @@ data "aws_iam_policy_document" "github_actions_state" {
 }
 
 resource "aws_iam_policy" "github_actions_state" {
-  name        = "github-actions-state-policy-${var.environment}"
+  name        = "github-actions-state-policy${var.name_suffix}"
   description = "Identity check and Terraform state access for GitHub Actions"
   policy      = data.aws_iam_policy_document.github_actions_state.json
 }
@@ -127,7 +149,7 @@ resource "aws_iam_role_policy_attachment" "github_actions_state" {
 
 # The project's Terraform policy, from the JSON file in the project
 resource "aws_iam_policy" "github_actions" {
-  name = "github-actions-terraform-policy-${var.environment}"
+  name = "github-actions-terraform-policy${var.name_suffix}"
   # Changing the description would force Terraform to replace the policy
   description = "Permissions for GitHub Actions Terraform state access"
 
@@ -148,7 +170,7 @@ resource "aws_iam_role_policy_attachment" "github_actions" {
 
 # Ansible bucket and SSM sessions. Separate because the first policy is near the size limit
 resource "aws_iam_policy" "github_actions_ansible" {
-  name        = "github-actions-ansible-policy-${var.environment}"
+  name        = "github-actions-ansible-policy${var.name_suffix}"
   description = "Permissions for GitHub Actions to run Ansible over SSM"
 
   policy = templatefile("${var.policy_dir}/github-actions-ansible-policy.json", {
