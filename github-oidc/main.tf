@@ -150,15 +150,17 @@ resource "aws_iam_role_policy_attachment" "github_actions_state" {
 # The project's Terraform policy, from the JSON file in the project
 resource "aws_iam_policy" "github_actions" {
   name = "github-actions-terraform-policy${var.name_suffix}"
-  # Changing the description would force Terraform to replace the policy
+  # Out of date: github-actions-state-policy gives state access, this one the project's resources.
+  # Kept, because changing the description would force Terraform to replace the policy.
   description = "Permissions for GitHub Actions Terraform state access"
 
   # Account ID comes from the config file, so it is never committed.
-  # environment lets the JSON name each environment's own resources.
+  # environment and name_suffix let the JSON name each environment's own resources.
   policy = templatefile("${var.policy_dir}/github-actions-policy.json", {
     aws_region  = var.aws_region
     account_id  = var.aws_account_id
     environment = var.environment
+    name_suffix = var.name_suffix
   })
 }
 
@@ -177,6 +179,7 @@ resource "aws_iam_policy" "github_actions_ansible" {
     aws_region  = var.aws_region
     account_id  = var.aws_account_id
     environment = var.environment
+    name_suffix = var.name_suffix
   })
 }
 

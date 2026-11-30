@@ -126,7 +126,11 @@ Each role gets three policies, named like the role (see [Names](#names)):
 
 The state policy is the same for every project, so it lives here. The other two name the project's own resources, so they live in the project repository. Change one there, then run `./bootstrap.sh` again for each environment to apply it.
 
-The two JSON files are templates. They get `${aws_region}`, `${account_id}` and `${environment}`, so each role can be limited to its own environment's resources, for example `arn:aws:s3:::my-app-${environment}-*`.
+The two JSON files are templates. They get `${aws_region}`, `${account_id}`, `${environment}` and `${name_suffix}`, so each role can be limited to its own environment's resources. `${name_suffix}` is the same suffix the role's own names get (see [Names](#names)): empty for prod, `-<environment>` for the others. For example, `arn:aws:s3:::my-app-assets${name_suffix}` is `my-app-assets-dev` for dev's role and `my-app-assets` for prod's.
+
+- **Exact names only.** Use `${name_suffix}` in a whole name, like `my-app-assets${name_suffix}` or `my-app-assets${name_suffix}/*`. Never put `*` right after it. prod's suffix is empty, so `my-app${name_suffix}*` becomes `my-app*` for prod, which also covers dev's `my-app-dev`. dev's `my-app-dev*` would also cover an environment named `devops`.
+- **Size.** Each `${name_suffix}` makes another environment's policy a little longer than prod's. A policy close to AWS's limit of 6,144 characters can fit for prod and fail for dev. The error shows at apply, not at plan.
+- **Version.** Templates that use `${name_suffix}` need this version of aws-bootstrap. An older copy fails with `vars map does not contain key "name_suffix"`, so teammates pull first.
 
 Listing the bucket shows the names of all files in it, but the role can read only the files under `STATE_PREFIX/<environment>/`. Terraform needs the list to find workspaces.
 

@@ -26,14 +26,22 @@ variable "environment" {
   }
 }
 
-# Added to every name: empty for prod, -<environment> for the others. bootstrap.sh sets it.
+# Added to every name, and passed to the policy templates, where it picks the environment's
+# resources: empty for prod, -<environment> for the others. bootstrap.sh sets it.
 variable "name_suffix" {
-  description = "Suffix for the role and policy names, e.g. -dev"
+  description = "Suffix for the role and policy names, e.g. -dev. Also passed to the policy templates."
   type        = string
 
   validation {
     condition     = can(regex("^(-[a-z][a-z0-9-]*)?$", var.name_suffix))
     error_message = "name_suffix must be empty or a hyphen and the environment name (example: -dev)."
+  }
+
+  # A suffix for the wrong environment would give the role that environment's resources.
+  # Same rule as suffix_for in lib/common.sh, where prod is MAIN_ENVIRONMENT.
+  validation {
+    condition     = var.name_suffix == (var.environment == "prod" ? "" : "-${var.environment}")
+    error_message = "name_suffix must be empty for prod and -<environment> for the others. bootstrap.sh sets it."
   }
 }
 
