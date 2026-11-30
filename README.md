@@ -70,7 +70,7 @@ AWS_REGION=ap-southeast-1 ./bootstrap.sh ~/path/to/my-repo dev
 When it finishes, it prints:
 - the role ARN;
 - the bucket and folder for the project's backend in that environment;
-- the `gh secret set` commands: `AWS_ROLE_ARN` for the GitHub environment, and `AWS_ACCOUNT_ID` for the repository.
+- the `gh secret set` commands: `AWS_ROLE_ARN` for the GitHub environment, and `AWS_ACCOUNT_ID` for the repository. Create the GitHub environment first (see [GitHub environments](#github-environments)), because GitHub won't set a secret on an environment that doesn't exist.
 
 ## Trust
 
