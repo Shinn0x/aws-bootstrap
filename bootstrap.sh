@@ -231,8 +231,9 @@ Done.
   Trusts:  $subject, on $GITHUB_BRANCH
   State:   s3://$BUCKET/$STATE_PREFIX/$ENVIRONMENT/  (the bucket and key for the project's $ENVIRONMENT backend)
 
-Set the secrets if they changed. AWS_ROLE_ARN belongs to the $ENVIRONMENT environment in GitHub,
-which must exist first (README: GitHub environments):
+GitHub secrets, needed only after an environment's first run. The ARN comes from the account and
+the role's name, so later runs don't change it, even after destroy.sh. AWS_ROLE_ARN belongs to the
+$ENVIRONMENT environment in GitHub, which must exist first (README: GitHub environments):
   gh secret set AWS_ROLE_ARN --env $ENVIRONMENT --repo $owner/$GITHUB_REPO --body "$role_arn"
   gh secret set AWS_ACCOUNT_ID --repo $owner/$GITHUB_REPO --body "$AWS_ACCOUNT_ID"
 EOF
